@@ -571,6 +571,7 @@ PlasmoidItem {
                     Layout.fillWidth: true
                     colText: root.text; colDim: root.textDim; colSand: root.sand
                     colLine: root.line; colHover: root.surface2; colAccent: root.teal
+                    colDanger: root.red
                     name: modelData.name
                     paramSize: modelData.param_size || ""
                     quant: modelData.quant || ""
@@ -581,6 +582,7 @@ PlasmoidItem {
                     onLoadRequested:   (n) => root.loadModel(n)
                     onUnloadRequested: (n) => root.unloadModel(n)
                     onPreferRequested: (n) => root.preferModel(n)
+                    onDeleteRequested: (n) => root.deleteModel(n)
                 }
             }
 
@@ -722,9 +724,19 @@ PlasmoidItem {
             // Clear busy flags whose expected state has been reached
             var busy = root.busyModels
             var changed = false
+            // A model being deleted is "done" once it drops out of the list.
+            var present = {}
+            for (var j = 0; j < root.ollamaModels.length; j++)
+                present[root.ollamaModels[j].name] = true
+            for (var k in busy) {
+                if (busy[k] === "deleted" && !present[k]) {
+                    delete busy[k]; changed = true
+                }
+            }
             for (var i = 0; i < root.ollamaModels.length; i++) {
                 var m = root.ollamaModels[i]
-                if (busy[m.name] !== undefined && m.loaded === busy[m.name]) {
+                if (busy[m.name] !== undefined && busy[m.name] !== "deleted"
+                        && m.loaded === busy[m.name]) {
                     delete busy[m.name]; changed = true
                 }
             }
@@ -746,6 +758,18 @@ PlasmoidItem {
     function unloadModel(name) {
         markBusy(name, false)
         postJson("/ollama/unload", { name: name }, () => fetchOllama())
+    }
+
+    function deleteModel(name) {
+        markBusy(name, "deleted")
+        postJson("/ollama/delete", { name: name }, (ok) => {
+            if (!ok) {  // keep the row usable if Ollama refused
+                var b = Object.assign({}, root.busyModels)
+                delete b[name]
+                root.busyModels = b
+            }
+            fetchOllama()
+        }, 30000)
     }
 
     function preferModel(name) {

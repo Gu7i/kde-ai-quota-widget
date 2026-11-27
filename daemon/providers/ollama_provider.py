@@ -1,7 +1,8 @@
 """Ollama local-models provider.
 
 Lists installed models (/api/tags), marks which are resident in memory
-(/api/ps), and can load/unload a model from RAM/VRAM via keep_alive. The
+(/api/ps), can load/unload a model from RAM/VRAM via keep_alive, and can
+delete a model from disk (/api/delete). The
 "preferred" model is just a label we persist for the user; it does not force
 anything on Ollama, other apps can read it if they want.
 """
@@ -77,4 +78,24 @@ class OllamaProvider:
     def unload(self, name: str) -> dict:
         # keep_alive=0 evicts the model immediately.
         self._post("/api/generate", {"model": name, "prompt": "", "keep_alive": 0})
+        return {"ok": True}
+
+    def delete(self, name: str) -> dict:
+        # Evict first: /api/delete removes the blobs on disk but a resident
+        # model would otherwise keep holding RAM/VRAM until its keep_alive runs out.
+        try:
+            self.unload(name)
+        except Exception:
+            pass  # not loaded, or already gone — the delete below is what matters
+        # /api/delete answers 200 with an empty body, so no json.load here.
+        # "model" is the current field; "name" is kept for older servers.
+        req = urllib.request.Request(
+            self.base + "/api/delete",
+            data=json.dumps({"model": name, "name": name}).encode(),
+            method="DELETE", headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=30) as r:
+            r.read()
+        if self.config.get("ollama_preferred") == name:
+            self.config["ollama_preferred"] = ""
         return {"ok": True}

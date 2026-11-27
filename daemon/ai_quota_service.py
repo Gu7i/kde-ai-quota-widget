@@ -10,6 +10,7 @@ Endpoints:
   GET  /ollama/models         → installed models + which are resident in memory
   POST /ollama/load           → load a model into memory  (body: {"name": "..."})
   POST /ollama/unload         → evict a model from memory  (body: {"name": "..."})
+  POST /ollama/delete         → delete a model from disk      (body: {"name": "..."})
   POST /ollama/preferred      → mark a model as preferred  (body: {"name": "..."})
 """
 
@@ -184,6 +185,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_json(400, {"ok": False, "error": "name required"})
             try:
                 self._send_json(200, _ollama.unload(name))
+            except Exception as e:
+                self._send_json(500, {"ok": False, "error": str(e)})
+
+        elif path == "/ollama/delete":
+            if not name:
+                return self._send_json(400, {"ok": False, "error": "name required"})
+            was_preferred = _config.get("ollama_preferred") == name
+            try:
+                result = _ollama.delete(name)
+                if was_preferred:
+                    save_config(_config)  # delete() cleared the preferred label
+                self._send_json(200, result)
             except Exception as e:
                 self._send_json(500, {"ok": False, "error": str(e)})
 
